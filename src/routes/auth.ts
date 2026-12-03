@@ -183,7 +183,7 @@ export async function authRoutes(fastify: FastifyInstance) {
       .eq('user_id', user.sub)
       .order('created_at', { ascending: false });
 
-    return (addresses || []).map(a => ({
+    const savedList = (addresses || []).map(a => ({
       id: a.id,
       userId: a.user_id,
       clusterId: a.cluster_id,
@@ -197,6 +197,37 @@ export async function authRoutes(fastify: FastifyInstance) {
       longitude: a.lng,
       isDefault: a.is_default || false
     }));
+
+    // Also include any registered vendor shop address owned by this user
+    const { data: vendorShops } = await supabaseAdmin
+      .from('vendors')
+      .select('id, name, area, cluster_id, lat, lng, latitude, longitude')
+      .eq('owner_id', user.sub);
+
+    for (const v of vendorShops || []) {
+      const shopArea = v.area || '';
+      const alreadyExists = savedList.some(
+        (a) => a.label === 'shop' && a.streetArea === shopArea
+      );
+      if (!alreadyExists && shopArea) {
+        savedList.push({
+          id: `vendor-${v.id}`,
+          userId: user.sub,
+          clusterId: v.cluster_id,
+          label: 'shop',
+          houseNo: v.name || 'Shop',
+          buildingName: v.name || '',
+          streetArea: shopArea,
+          landmark: '',
+          pincode: '',
+          latitude: v.lat ?? v.latitude ?? 0,
+          longitude: v.lng ?? v.longitude ?? 0,
+          isDefault: false,
+        });
+      }
+    }
+
+    return savedList;
   });
 
   // 5. Save New Address
